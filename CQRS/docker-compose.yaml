@@ -1,0 +1,62 @@
+services:
+
+  # ── Write-side database (commands) ──────────────────────────────────────────
+  command-db:
+    image: postgres:16-alpine
+    container_name: cqrs-command-db
+    environment:
+      POSTGRES_DB: command_db
+      POSTGRES_USER: command_user
+      POSTGRES_PASSWORD: command_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - command-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U command_user -d command_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Read-side database (queries / projections) ───────────────────────────────
+  query-db:
+    image: postgres:16-alpine
+    container_name: cqrs-query-db
+    environment:
+      POSTGRES_DB: query_db
+      POSTGRES_USER: query_user
+      POSTGRES_PASSWORD: query_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - query-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U query_user -d query_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Spring Boot application ──────────────────────────────────────────────────
+  app:
+    build: .
+    container_name: cqrs-app
+    ports:
+      - "8080:8080"
+    environment:
+      # Command datasource
+      COMMAND_DB_URL: jdbc:postgresql://command-db:5432/command_db
+      COMMAND_DB_USER: command_user
+      COMMAND_DB_PASS: command_pass
+      # Query datasource
+      QUERY_DB_URL: jdbc:postgresql://query-db:5432/query_db
+      QUERY_DB_USER: query_user
+      QUERY_DB_PASS: query_pass
+    depends_on:
+      command-db:
+        condition: service_healthy
+      query-db:
+        condition: service_healthy
+
+volumes:
+  command-db-data:
+  query-db-data:
