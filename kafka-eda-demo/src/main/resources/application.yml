@@ -1,0 +1,35 @@
+spring:
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all                      # wait for all replicas to acknowledge
+      retries: 3
+      properties:
+        spring.json.add.type.headers: false
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false      # manual offset commit for reliability
+      properties:
+        spring.json.trusted.packages: "com.demo.kafka.model"
+
+kafka:
+  topics:
+    orders: orders
+    payments: payments
+    inventory: inventory
+  partitions: 3
+  replication-factor: 1
+
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+logging:
+  level:
+    com.demo.kafka: DEBUG
+    org.apache.kafka: WARN

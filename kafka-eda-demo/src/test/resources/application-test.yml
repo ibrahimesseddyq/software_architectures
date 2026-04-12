@@ -1,0 +1,7 @@
+spring:
+  kafka:
+    bootstrap-servers: localhost:9093  # matches embedded broker port
+
+kafka:
+  partitions: 3
+  replication-factor: 1

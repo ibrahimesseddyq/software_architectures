@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kafka EDA Demo</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --blue:   #2563eb; --blue-bg:   #eff6ff; --blue-border:   #bfdbfe;
+    --green:  #16a34a; --green-bg:  #f0fdf4; --green-border:  #bbf7d0;
+    --amber:  #d97706; --amber-bg:  #fffbeb; --amber-border:  #fde68a;
+    --red:    #dc2626; --red-bg:    #fef2f2; --red-border:    #fecaca;
+    --purple: #7c3aed; --purple-bg: #f5f3ff; --purple-border: #ddd6fe;
+    --gray:   #6b7280;
+    --surface: #ffffff;
+    --page:   #f8fafc;
+    --border: #e2e8f0;
+    --text:   #0f172a;
+    --muted:  #64748b;
+    --mono:   'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  }
+
+  body { font-family: system-ui, -apple-system, sans-serif; background: var(--page);
+         color: var(--text); font-size: 14px; line-height: 1.6; }
+
+  header {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 14px 24px; display: flex; align-items: center; gap: 12px;
+  }
+  header h1 { font-size: 16px; font-weight: 600; }
+  .badge-kafka { background: #1a1a2e; color: #00d4ff; font-size: 11px;
+                 font-weight: 600; padding: 2px 8px; border-radius: 4px; }
+  .sse-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8;
+             margin-left: auto; transition: background .3s; }
+  .sse-dot.connected { background: #22c55e; box-shadow: 0 0 6px #22c55e88; }
+  .sse-label { font-size: 12px; color: var(--muted); }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 20px; display: grid;
+         grid-template-columns: 1fr 420px; gap: 20px; }
+
+  /* Left column */
+  .left { display: flex; flex-direction: column; gap: 16px; }
+
+  .section-title { font-size: 11px; font-weight: 600; text-transform: uppercase;
+                   letter-spacing: .06em; color: var(--muted); margin-bottom: 10px; }
+
+  .producer-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+
+  .producer-card { background: var(--surface); border: 1px solid var(--border);
+                   border-radius: 10px; padding: 14px; }
+  .producer-card .card-head { display: flex; align-items: center; gap: 8px;
+                               margin-bottom: 12px; }
+  .producer-card .card-icon { width: 28px; height: 28px; border-radius: 6px;
+                               display: flex; align-items: center; justify-content: center;
+                               font-size: 14px; }
+  .producer-card .card-name { font-weight: 600; font-size: 13px; }
+  .producer-card .card-topic { font-size: 11px; color: var(--muted); }
+
+  .event-btn { width: 100%; text-align: left; padding: 8px 10px; margin-bottom: 6px;
+               border: 1px solid var(--border); border-radius: 6px;
+               background: var(--page); cursor: pointer; font-size: 12px;
+               display: flex; align-items: center; gap: 6px; transition: all .15s; }
+  .event-btn:hover { background: var(--surface); border-color: #94a3b8; }
+  .event-btn:active { transform: scale(.98); }
+  .event-btn.sending { opacity: .6; pointer-events: none; }
+  .event-btn .ev-name { font-weight: 500; flex: 1; }
+  .event-btn .ev-arrow { color: var(--muted); font-size: 10px; }
+  .event-btn .ev-badge { font-size: 10px; padding: 1px 6px; border-radius: 3px; }
+
+  /* consumers panel */
+  .consumer-groups { display: flex; flex-direction: column; gap: 10px; }
+  .cg-card { background: var(--surface); border: 1px solid var(--border);
+             border-radius: 10px; padding: 12px 14px; }
+  .cg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .cg-name { font-weight: 600; font-size: 13px; }
+  .cg-subs { font-size: 11px; color: var(--muted); }
+  .cg-events { display: flex; flex-direction: column; gap: 4px; min-height: 32px; }
+  .cg-empty { font-size: 12px; color: var(--muted); font-style: italic; }
+
+  .ev-pill { display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+             border-radius: 5px; font-size: 12px; animation: slideIn .2s ease; }
+  @keyframes slideIn { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:translateY(0); } }
+  .ev-pill .pill-type { font-weight: 500; flex: 1; }
+  .ev-pill .pill-meta { font-size: 10px; opacity: .7; font-family: var(--mono); }
+
+  /* Stats bar */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border);
+               border-radius: 8px; padding: 10px 12px; }
+  .stat-val { font-size: 22px; font-weight: 700; }
+  .stat-lbl { font-size: 11px; color: var(--muted); }
+
+  /* Right column — live log */
+  .log-panel { background: #0f172a; border-radius: 10px; padding: 0;
+               display: flex; flex-direction: column; height: calc(100vh - 120px);
+               min-height: 500px; position: sticky; top: 20px; overflow: hidden; }
+  .log-header { padding: 12px 16px; border-bottom: 1px solid #1e293b;
+                display: flex; align-items: center; gap: 8px; }
+  .log-title { font-size: 12px; font-weight: 600; color: #94a3b8; }
+  .log-clear { margin-left: auto; font-size: 11px; color: #475569; cursor: pointer;
+               background: none; border: none; padding: 2px 6px; border-radius: 3px; }
+  .log-clear:hover { color: #94a3b8; }
+  .log-body { flex: 1; overflow-y: auto; padding: 10px 0; }
+  .log-entry { padding: 6px 16px; border-bottom: 1px solid #1e2d40;
+               font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+               animation: fadeIn .2s ease; }
+  @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+  .log-entry:last-child { border-bottom: none; }
+  .log-ts  { color: #475569; }
+  .log-group { font-weight: 600; }
+  .log-type { }
+  .log-meta { color: #475569; }
+  .log-key-val { color: #94a3b8; }
+
+  .color-blue   { color: #60a5fa; } .bg-blue   { background: #1e3a5f; }
+  .color-green  { color: #4ade80; } .bg-green  { background: #14401f; }
+  .color-amber  { color: #fbbf24; } .bg-amber  { background: #3d2800; }
+  .color-red    { color: #f87171; } .bg-red    { background: #450a0a; }
+  .color-purple { color: #c084fc; } .bg-purple { background: #2e1065; }
+
+  /* response toast */
+  #toast { position: fixed; bottom: 20px; right: 20px; background: #1e293b;
+           color: #e2e8f0; padding: 10px 16px; border-radius: 8px; font-size: 12px;
+           font-family: var(--mono); opacity: 0; transition: opacity .2s;
+           max-width: 340px; z-index: 999; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="badge-kafka">KAFKA</span>
+  <h1>Event-Driven Architecture Demo</h1>
+  <span class="sse-label" id="sse-label">Connecting...</span>
+  <span class="sse-dot" id="sse-dot"></span>
+</header>
+
+<main>
+  <div class="left">
+
+    <!-- Stats -->
+    <div>
+      <div class="section-title">Live metrics</div>
+      <div class="stats">
+        <div class="stat-card">
+          <div class="stat-val" id="s-produced">0</div>
+          <div class="stat-lbl">Events published</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="s-consumed">0</div>
+          <div class="stat-lbl">Events consumed</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="s-topics">3</div>
+          <div class="stat-lbl">Active topics</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="s-groups">3</div>
+          <div class="stat-lbl">Consumer groups</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Producers -->
+    <div>
+      <div class="section-title">Producers — click to publish an event</div>
+      <div class="producer-grid">
+
+        <div class="producer-card">
+          <div class="card-head">
+            <div class="card-icon" style="background:var(--blue-bg)">📦</div>
+            <div>
+              <div class="card-name">Order Service</div>
+              <div class="card-topic">topic: <code>orders</code></div>
+            </div>
+          </div>
+          <button class="event-btn" onclick="publish('/api/orders/place', this)">
+            <span class="ev-badge" style="background:var(--blue-bg);color:var(--blue)">POST</span>
+            <span class="ev-name">order.placed</span>
+            <span class="ev-arrow">→</span>
+          </button>
+          <button class="event-btn" onclick="publish('/api/orders/cancel', this)">
+            <span class="ev-badge" style="background:var(--red-bg);color:var(--red)">POST</span>
+            <span class="ev-name">order.cancelled</span>
+            <span class="ev-arrow">→</span>
+          </button>
+        </div>
+
+        <div class="producer-card">
+          <div class="card-head">
+            <div class="card-icon" style="background:var(--green-bg)">💳</div>
+            <div>
+              <div class="card-name">Payment Service</div>
+              <div class="card-topic">topic: <code>payments</code></div>
+            </div>
+          </div>
+          <button class="event-btn" onclick="publish('/api/payments/process', this)">
+            <span class="ev-badge" style="background:var(--green-bg);color:var(--green)">POST</span>
+            <span class="ev-name">payment.processed</span>
+            <span class="ev-arrow">→</span>
+          </button>
+          <button class="event-btn" onclick="publish('/api/payments/fail', this)">
+            <span class="ev-badge" style="background:var(--red-bg);color:var(--red)">POST</span>
+            <span class="ev-name">payment.failed</span>
+            <span class="ev-arrow">→</span>
+          </button>
+        </div>
+
+        <div class="producer-card">
+          <div class="card-head">
+            <div class="card-icon" style="background:var(--amber-bg)">🏭</div>
+            <div>
+              <div class="card-name">Inventory Service</div>
+              <div class="card-topic">topic: <code>inventory</code></div>
+            </div>
+          </div>
+          <button class="event-btn" onclick="publish('/api/inventory/update', this)">
+            <span class="ev-badge" style="background:var(--amber-bg);color:var(--amber)">POST</span>
+            <span class="ev-name">stock.updated</span>
+            <span class="ev-arrow">→</span>
+          </button>
+          <button class="event-btn" onclick="publish('/api/inventory/low', this)">
+            <span class="ev-badge" style="background:var(--red-bg);color:var(--red)">POST</span>
+            <span class="ev-name">stock.low</span>
+            <span class="ev-arrow">→</span>
+          </button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Consumer groups -->
+    <div>
+      <div class="section-title">Consumer groups — real-time consumption</div>
+      <div class="consumer-groups">
+
+        <div class="cg-card">
+          <div class="cg-head">
+            <span style="font-size:16px">🚚</span>
+            <span class="cg-name">fulfillment-group</span>
+            <span class="cg-subs">subscribes: orders, payments &nbsp;·&nbsp; concurrency=3</span>
+          </div>
+          <div class="cg-events" id="cg-fulfillment-group">
+            <span class="cg-empty">Waiting for events...</span>
+          </div>
+        </div>
+
+        <div class="cg-card">
+          <div class="cg-head">
+            <span style="font-size:16px">📊</span>
+            <span class="cg-name">analytics-group</span>
+            <span class="cg-subs">subscribes: all topics &nbsp;·&nbsp; concurrency=1</span>
+          </div>
+          <div class="cg-events" id="cg-analytics-group">
+            <span class="cg-empty">Waiting for events...</span>
+          </div>
+        </div>
+
+        <div class="cg-card">
+          <div class="cg-head">
+            <span style="font-size:16px">🏪</span>
+            <span class="cg-name">warehouse-group</span>
+            <span class="cg-subs">subscribes: inventory &nbsp;·&nbsp; concurrency=2</span>
+          </div>
+          <div class="cg-events" id="cg-warehouse-group">
+            <span class="cg-empty">Waiting for events...</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </div><!-- /left -->
+
+  <!-- Right: live log -->
+  <div class="log-panel">
+    <div class="log-header">
+      <span class="log-title">LIVE EVENT LOG</span>
+      <button class="log-clear" onclick="clearLog()">Clear</button>
+    </div>
+    <div class="log-body" id="log-body">
+    </div>
+  </div>
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+let produced = 0, consumed = 0;
+
+// ── SSE connection ──────────────────────────────────────────────────────────
+const dot   = document.getElementById('sse-dot');
+const label = document.getElementById('sse-label');
+let es;
+
+function connectSSE() {
+  es = new EventSource('/api/events/stream');
+
+  es.addEventListener('kafka-event', e => {
+    const ev = JSON.parse(e.data);
+    consumed++;
+    document.getElementById('s-consumed').textContent = consumed;
+    appendToConsumerGroup(ev);
+    appendToLog(ev);
+  });
+
+  es.onopen = () => {
+    dot.classList.add('connected');
+    label.textContent = 'SSE connected';
+  };
+
+  es.onerror = () => {
+    dot.classList.remove('connected');
+    label.textContent = 'Reconnecting...';
+    es.close();
+    setTimeout(connectSSE, 3000);
+  };
+}
+connectSSE();
+
+// ── Produce events ──────────────────────────────────────────────────────────
+async function publish(url, btn) {
+  btn.classList.add('sending');
+  try {
+    const res  = await fetch(url, { method: 'POST' });
+    const data = await res.json();
+    produced++;
+    document.getElementById('s-produced').textContent = produced;
+    showToast(`✓ ${data.eventType} → ${data.topic} / P${data.partition} / offset ${data.offset}`);
+  } catch (err) {
+    showToast(`✗ ${err.message}`, true);
+  } finally {
+    btn.classList.remove('sending');
+  }
+}
+
+// ── Consumer group panels ───────────────────────────────────────────────────
+const groupColors = {
+  orders:    { pill: 'bg-blue',   text: 'color-blue'   },
+  payments:  { pill: 'bg-green',  text: 'color-green'  },
+  inventory: { pill: 'bg-amber',  text: 'color-amber'  },
+};
+
+function appendToConsumerGroup(ev) {
+  const el = document.getElementById(`cg-${ev.consumerGroup}`);
+  if (!el) return;
+
+  // Remove placeholder
+  const empty = el.querySelector('.cg-empty');
+  if (empty) empty.remove();
+
+  // Limit to 5 pills
+  while (el.children.length >= 5) el.removeChild(el.firstChild);
+
+  const c = groupColors[ev.topic] || { pill: 'bg-purple', text: 'color-purple' };
+  const pill = document.createElement('div');
+  pill.className = `ev-pill ${c.pill}`;
+  pill.innerHTML = `
+    <span class="pill-type ${c.text}">${ev.eventType}</span>
+    <span class="pill-meta">P${ev.partition} · #${ev.offset}</span>
+  `;
+  el.appendChild(pill);
+}
+
+// ── Log panel ───────────────────────────────────────────────────────────────
+const logColors = {
+  orders:    'color-blue',
+  payments:  'color-green',
+  inventory: 'color-amber',
+};
+
+function appendToLog(ev) {
+  const body = document.getElementById('log-body');
+  const topicColor = logColors[ev.topic] || 'color-purple';
+
+  const ts = new Date(ev.timestamp).toLocaleTimeString('en-US', { hour12: false });
+
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `
+<span class="log-ts">${ts}</span>
+<span class="log-meta"> [</span><span class="log-group ${topicColor}">${ev.consumerGroup}</span><span class="log-meta">]</span>
+<span class="${topicColor}"> ${ev.eventType}</span>
+<span class="log-meta"> · topic=<span class="${topicColor}">${ev.topic}</span> P${ev.partition} offset=${ev.offset}</span>
+<br>
+<span class="log-meta" style="padding-left:16px">id=${ev.eventId.substring(0,8)}… src=${ev.source}</span>
+`;
+  body.appendChild(entry);
+
+  // Auto-scroll
+  body.scrollTop = body.scrollHeight;
+
+  // Cap log at 200 entries
+  while (body.children.length > 200) body.removeChild(body.firstChild);
+}
+
+function clearLog() {
+  document.getElementById('log-body').innerHTML = '';
+  ['cg-fulfillment-group','cg-analytics-group','cg-warehouse-group'].forEach(id => {
+    const el = document.getElementById(id);
+    el.innerHTML = '<span class="cg-empty">Waiting for events...</span>';
+  });
+  produced = consumed = 0;
+  document.getElementById('s-produced').textContent = 0;
+  document.getElementById('s-consumed').textContent = 0;
+}
+
+// ── Toast ────────────────────────────────────────────────────────────────────
+let toastTimer;
+function showToast(msg, err) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.background = err ? '#450a0a' : '#1e293b';
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+}
+</script>
+</body>
+</html>
